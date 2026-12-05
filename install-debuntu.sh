@@ -3,7 +3,7 @@
 shopt -s extglob
 
 # Lists of supported architectures, Debian, and Ubuntu releases
-SUPPORTED_ARCHITECTURES='@(amd64|armhf|arm64)'
+SUPPORTED_ARCHITECTURES='@(amd64|arm64)'
 SUPPORTED_DEBIAN_RELEASES='@(bullseye|bookworm|trixie)'
 SUPPORTED_UBUNTU_RELEASES='@(focal|jammy|noble|resolute)'
 
@@ -30,6 +30,9 @@ echo "> Determining optimal repository settings."
 
 # Get the (dpkg) architecture and base OS from /etc/os-release
 ARCHITECTURE="$( dpkg --print-architecture )"
+FOREIGNARCHITECTURE="$( dpkg --print-foreign-architectures | grep arm64 )"
+ARM64FOREIGN=""
+KERNELARCH="$( arch )"
 BASE_OS="$( awk -F'=' '/^ID=/{ print $NF }' /etc/os-release )"
 
 # Validate that we're running on a supported (dpkg) architecture
@@ -38,6 +41,16 @@ BASE_OS="$( awk -F'=' '/^ID=/{ print $NF }' /etc/os-release )"
 case "${ARCHITECTURE}" in
     ${SUPPORTED_ARCHITECTURES})
         true
+    ;;
+    armhf)
+        if [[ "${KERNELARCH}" == "aarch64" ]] && [[ "${FOREIGNARCHITECTURE}" == "arm64" ]]; then
+                echo "Adding foreign architecture arm64 to apt command."
+                ARM64FOREIGN=":arm64"
+        else
+            echo "ERROR: Your arm64 kernel is supported, but dpkg is not configured to allow arm64 packages."
+            echo "Please run \"sudo dpkg --add-architecture arm64\" and then run this script again."
+            exit 1
+        fi
     ;;
     *)
         echo "ERROR: We don't support the CPU architecture '${ARCHITECTURE}' with this script."
@@ -275,7 +288,8 @@ echo
 
 # Install Jellyfin using the metapackage (which will fetch jellyfin-server, jellyfin-web, and jellyfin-ffmpeg[5]
 echo "> Installing Jellyfin."
-apt install --yes jellyfin
+# ARM64FOREIGN is null, unless arm64 is a foreign dpkg architecture on an arm64 kernel
+apt install --yes jellyfin${ARM64FOREIGN}
 # shellcheck disable=SC2181
 # We don't want to explicitly include the command in the 'if' for readability
 if [[ $? -gt 0 ]]; then
